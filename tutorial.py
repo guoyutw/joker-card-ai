@@ -1,5 +1,5 @@
 """Versioned fixed tutorial scenarios; never part of free-run scores."""
-from joker_card_mini import Game, BASE_HANDS, evaluate, card_str
+from joker_card_mini import Game, BASE_HANDS, evaluate
 
 VERSION = "tutorial-v1"
 LESSONS = (

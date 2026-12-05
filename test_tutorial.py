@@ -97,6 +97,17 @@ class TutorialTest(unittest.TestCase):
             coach.emit({"text":"私人戰術"})
         self.assertIn("私人戰術",out.getvalue())
 
+    def test_cli_utf8_redirected_stream(self):
+        buf=io.BytesIO()
+        out=io.TextIOWrapper(buf,encoding="cp950")
+        try:
+            with patch("sys.argv",["coach.py","tutorial"]),patch("sys.stdout",out):
+                self.assertEqual(coach.main(),0)
+            out.flush()
+            self.assertEqual(json.loads(buf.getvalue().decode("utf-8"))["lesson"]["title"],"認識分數")
+        finally:
+            out.detach()
+
     def test_records_and_compare(self):
         self.finish()
         for name in ("a","b"):

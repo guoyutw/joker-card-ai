@@ -1,6 +1,6 @@
 # PLAY｜AI 牌手操作合約
 
-先讀 SKILL.md、TUTORIAL.md 和 RULES.md。以下命令需要完整 Repo 以及 Python 執行環境；如果工具無法取得或執行，回報卡點。不要用想像的戰報代替執行。
+先讀 SKILL.md、TUTORIAL.md 和 RULES.md。CLI 的 JSON 輸出固定為 UTF-8（讀取端須以 UTF-8 解碼）。以下命令需要完整 Repo 以及 Python 執行環境；如果工具無法取得或執行，回報卡點。不要用想像的戰報代替執行。
 
 ## 開局與恢復
 

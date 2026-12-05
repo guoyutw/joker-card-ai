@@ -323,6 +323,9 @@ def emit(result):
     print(raw)
 
 def main():
+    # CLI JSON is UTF-8 even when Windows redirects stdout using a legacy code page.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="cmd",required=True)
     start=sub.add_parser("start")
