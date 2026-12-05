@@ -1,0 +1,35 @@
+name: One-shot game artifact bridge
+on:
+  push:
+    branches:
+      - experiment/artifact-bridge-20261206
+    paths:
+      - '.github/workflows/artifact-bridge-game.yml'
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout reviewed game commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a8c647ff82b94fd10cf33113841d347f25bf349f
+          persist-credentials: false
+      - name: Pack exact reviewed tree
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = a8c647ff82b94fd10cf33113841d347f25bf349f
+          mkdir -p bundle
+          git archive --format=zip --prefix=joker-card-ai/ --output=bundle/joker-card-ai.zip HEAD
+          cd bundle
+          sha256sum joker-card-ai.zip | tee SHA256SUMS
+          printf '%s\n' a8c647ff82b94fd10cf33113841d347f25bf349f > COMMIT
+      - name: Upload reviewed game
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joker-card-reviewed-game-probe
+          path: bundle/
+          retention-days: 1
+          if-no-files-found: error
