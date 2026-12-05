@@ -1,0 +1,27 @@
+name: One-shot artifact bridge probe
+on:
+  push:
+    branches:
+      - experiment/artifact-bridge-20261206
+    paths:
+      - '.github/workflows/artifact-bridge-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate independent random bytes
+        shell: bash
+        run: |
+          mkdir -p probe
+          python -c 'import secrets; from pathlib import Path; Path("probe/challenge.bin").write_bytes(secrets.token_bytes(4096))'
+          sha256sum probe/challenge.bin | tee probe/SHA256SUMS
+      - name: Upload test payload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joker-card-bridge-probe
+          path: probe/
+          retention-days: 1
+          if-no-files-found: error
