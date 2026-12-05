@@ -13,6 +13,9 @@ class CoachTest(unittest.TestCase):
         self.patch = patch.object(coach, "RUNS", Path(self.tmp.name))
         self.patch.start()
         self.addCleanup(self.patch.stop)
+        gate=patch.object(coach,"tutorial_state",return_value={"complete":True})
+        gate.start()
+        self.addCleanup(gate.stop)
 
     def start(self, name="trial", **kw):
         return coach.create(name, kw.get("seed","TRIAL01"), kw.get("blinds",6),
@@ -61,7 +64,9 @@ class CoachTest(unittest.TestCase):
         self.assertTrue(r["complete"])
         self.assertEqual(r["total_score"],g.diag["actual_sum"])
         self.assertEqual(r["cleared_blinds"],int(g.status=="WON"))
-        self.assertFalse(coach.act("trial",r["revision"],{"op":"play","indices":[0]})["accepted"])
+        with self.assertRaisesRegex(coach.RunError,"RUN_FINISHED"):
+            coach.act("trial",r["revision"],{"op":"play","indices":[0]})
+        self.assertEqual(coach.report("trial"),r)
 
     def test_playbook_and_comparison(self):
         self.start("a",playbook="rule A")

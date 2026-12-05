@@ -15,7 +15,8 @@ from joker_card_mini import Game, BASE_HANDS, BLINDS, JOKERS
 
 ROOT = Path(__file__).resolve().parent
 RUNS = ROOT / "runs"
-SCHEMA = 1
+SCHEMA = 2
+TUTORIAL_PATH = ROOT / "private" / "tutorial.json"
 RULESET = "mini-v0.1"
 MAX_EVENTS = 500
 ENGINE_HASH = hashlib.sha256((ROOT / "joker_card_mini.py").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
@@ -66,7 +67,9 @@ def visible(g):
     s = json.loads(g.state())
     # Correct the original UI's stale boss preview without changing the game.
     upcoming = g.blind_idx + (g.phase == "SHOP")
-    s["next_boss"] = BLINDS[(upcoming // 3) * 3 + 2][4] if upcoming < g.max_blinds else None
+    boss_idx = (upcoming // 3) * 3 + 2
+    s["next_boss"] = BLINDS[boss_idx][4] if g.phase != "FINISHED" and boss_idx < g.max_blinds else None
+    s.pop("boss_this_ante", None)
     s["levels"] = dict(g.levels)
     s["legal_actions"] = []
     if g.phase == "PLAY":
@@ -135,6 +138,8 @@ def transition(g, action, expected, revision):
 
 def create(run_id, seed, max_blinds, version, playbook, model="unknown"):
     path = path_for(run_id)
+    if not tutorial_state()["complete"]:
+        raise RunError("TUTORIAL_REQUIRED: run tutorial first")
     if type(max_blinds) is not int or not 1 <= max_blinds <= len(BLINDS):
         raise RunError("INVALID_LENGTH")
     if not isinstance(seed, str) or not 1 <= len(seed) <= 128:
@@ -185,12 +190,15 @@ def current(doc, g):
             "revision":len(doc["events"]),"state":visible(g)}
 
 def act(run_id, expected, action):
-    # Only JSON-compatible input belongs in the journal.
-    json.dumps(action, allow_nan=False)
+    # Normalize to the exact JSON value that will be replayed.
+    action = json.loads(json.dumps(action, allow_nan=False))
+    expected = json.loads(json.dumps(expected, allow_nan=False))
     path = path_for(run_id)
     with writer(path):
         doc, g = load(run_id)
         n = len(doc["events"])
+        if g.phase == "FINISHED":
+            raise RunError("RUN_FINISHED: completed records are frozen")
         if n >= MAX_EVENTS:
             raise RunError("EVENT_LIMIT: report partial run")
         before = visible(g)
@@ -221,7 +229,7 @@ def report(run_id):
         engine[new] = engine.pop(k)
     return {**current(doc,g),"model_self_reported":doc["model_self_reported"],
             "engine_sha256":doc["engine_sha256"],"python":doc["python"],
-            "max_blinds":doc["max_blinds"],"complete":g.status != "RUNNING",
+            "max_blinds":doc["max_blinds"],"complete":g.status != "RUNNING","result":g.status,
             "cleared_blinds":cleared,"total_score":sum(scores.values()),
             "blind_scores":scores,"recorded_action_attempts":len(events),
             "accepted_actions":len(accepted),"rejected_actions":len(events)-len(accepted),
@@ -233,11 +241,86 @@ def compare(first, second):
     a,b=report(first),report(second)
     same = all(a[k]==b[k] for k in ("ruleset","engine_sha256","python","seed","max_blinds"))
     fields=("cleared_blinds","total_score","recorded_action_attempts","rejected_actions")
-    return {"first":{k:a[k] for k in ("run_id","playbook_version","playbook_sha256","complete","model_self_reported",*fields)},
-            "second":{k:b[k] for k in ("run_id","playbook_version","playbook_sha256","complete","model_self_reported",*fields)},
+    return {"first":{k:a[k] for k in ("run_id","playbook_version","playbook_sha256","complete","result","seed","max_blinds","model_self_reported",*fields)},
+            "second":{k:b[k] for k in ("run_id","playbook_version","playbook_sha256","complete","result","seed","max_blinds","model_self_reported",*fields)},
             "same_scenario":same,"both_complete":a["complete"] and b["complete"],
             "delta":{k:b[k]-a[k] for k in fields} if same and a["complete"] and b["complete"] else None,
             "caution":"Same seed does not imply identical later draws (shared RNG); one run cannot establish causal improvement. Model labels are self-reported."}
+
+def tutorial_load():
+    from tutorial import VERSION, LESSONS, check
+    doc = (json.loads(TUTORIAL_PATH.read_text(encoding="utf-8"))
+           if TUTORIAL_PATH.exists() else {"version":VERSION,"events":[]})
+    if doc["version"] != VERSION:
+        raise RunError("INCOMPATIBLE_TUTORIAL")
+    if type(doc["events"]) is not list or len(doc["events"]) > MAX_EVENTS:
+        raise RunError("TUTORIAL_EVENT_LIMIT")
+    step=0
+    for i,e in enumerate(doc["events"]):
+        if step >= len(LESSONS) or e["revision"] != i+1 or e["lesson"] != step+1:
+            raise RunError("TUTORIAL_REPLAY_MISMATCH")
+        result=check(step,e["choice"],transition,visible)
+        if result != e["result"]:
+            raise RunError("TUTORIAL_REPLAY_MISMATCH")
+        step+=int(result["passed"])
+    return doc,step
+
+def tutorial_view(doc,step):
+    from tutorial import LESSONS
+    return {"version":doc["version"],"revision":len(doc["events"]),
+            "completed":step,"total":len(LESSONS),"complete":step==len(LESSONS),
+            "lesson":None if step==len(LESSONS) else {"number":step+1,**LESSONS[step]}}
+
+def tutorial_state():
+    return tutorial_view(*tutorial_load())
+
+def tutorial_answer(expected,choice):
+    from tutorial import LESSONS, check
+    with writer(TUTORIAL_PATH):
+        doc,step=tutorial_load()
+        if type(expected) is not int or expected!=len(doc["events"]):
+            raise RunError("STALE_TUTORIAL_REVISION")
+        if step==len(LESSONS):
+            raise RunError("TUTORIAL_COMPLETE")
+        if len(doc["events"])>=MAX_EVENTS:
+            raise RunError("TUTORIAL_EVENT_LIMIT")
+        result=check(step,choice,transition,visible)
+        doc["events"].append({"revision":expected+1,"lesson":step+1,
+                              "choice":choice,"result":result})
+        save(TUTORIAL_PATH,doc)
+        return {**tutorial_view(doc,step+int(result["passed"])),"feedback":result}
+
+def records():
+    # Local personal records only; never mix different scenarios or incomplete runs.
+    groups={}
+    skipped=[]
+    for path in sorted(RUNS.glob("*.json")):
+        try:
+            r=report(path.stem)
+        except (OSError,ValueError,KeyError,TypeError) as e:
+            skipped.append({"run_id":path.stem,"error":str(e)})
+            continue
+        if not r["complete"]:
+            continue
+        key=(r["seed"],r["max_blinds"])
+        entry={k:r[k] for k in ("run_id","result","cleared_blinds","total_score",
+                                 "playbook_version","playbook_sha256","model_self_reported")}
+        group=groups.setdefault(key,[])
+        group.append(entry)
+    return {"ruleset":RULESET,"engine_sha256":ENGINE_HASH,"python":RUNTIME,
+            "scenarios":[{"seed":seed,"max_blinds":length,
+                          "personal_best":max(rows,key=lambda r:(r["cleared_blinds"],r["total_score"])),
+                          "completed_runs":rows} for (seed,length),rows in groups.items()],
+            "skipped":skipped,"caution":"Cleared blinds first, score second; local records only."}
+
+def emit(result):
+    # Keep Chinese readable where the output stream supports it.
+    raw=json.dumps(result,ensure_ascii=False,allow_nan=False)
+    try:
+        raw.encode(sys.stdout.encoding or "utf-8")
+    except UnicodeEncodeError:
+        raw=json.dumps(result,ensure_ascii=True,allow_nan=False)
+    print(raw)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -253,10 +336,21 @@ def main():
             actions=cmd.add_mutually_exclusive_group(required=True)
             actions.add_argument("--action"); actions.add_argument("--action-file",type=Path)
     comp=sub.add_parser("compare"); comp.add_argument("first"); comp.add_argument("second")
+    sub.add_parser("tutorial")
+    lesson=sub.add_parser("tutorial-answer")
+    lesson.add_argument("--revision",type=int,required=True)
+    lesson.add_argument("--choice",choices=["A","B"],required=True)
+    sub.add_parser("records")
     a=p.parse_args()
     try:
-        if a.cmd=="start":
-            pb=a.playbook_file.read_text(encoding="utf-8") if a.playbook_file else ""
+        if a.cmd=="tutorial":
+            result=tutorial_state()
+        elif a.cmd=="tutorial-answer":
+            result=tutorial_answer(a.revision,a.choice)
+        elif a.cmd=="records":
+            result=records()
+        elif a.cmd=="start":
+            pb=a.playbook_file.read_text(encoding="utf-8-sig") if a.playbook_file else ""
             result=create(a.run_id,a.seed,a.blinds,a.version,pb,a.model)
         elif a.cmd=="act":
             raw=a.action_file.read_text(encoding="utf-8-sig") if a.action_file else a.action
@@ -273,10 +367,10 @@ def main():
                 result={"version":doc["playbook_version"],"sha256":doc["playbook_sha256"],"text":doc["playbook"]}
             else:
                 result=current(doc,g)
-        print(json.dumps(result,ensure_ascii=True,allow_nan=False))
+        emit(result)
         return 2 if result.get("accepted") is False else 0
     except (RunError,OSError,ValueError,KeyError,TypeError) as e:
-        print(json.dumps({"error":str(e)},ensure_ascii=True))
+        emit({"error":str(e)})
         return 2
 
 if __name__=="__main__":
