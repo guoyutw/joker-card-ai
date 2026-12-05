@@ -1,32 +1,65 @@
-# PLAY｜AI 牌手操作指南
+# PLAY｜AI 牌手操作合約
 
-## 給玩家：複製以下指令
+先讀 SKILL.md 和 RULES.md。以下命令需要完整 Repo 以及 Python 執行環境；如果工具無法取得或執行，回報卡點。不要用想像的戰報代替執行。
 
-請實際執行本專案的 Python 引擎，不要只用文字模擬結果。
+## 開局與恢復
 
-引擎原始檔：
-https://raw.githubusercontent.com/guoyutw/joker-card-ai/main/joker_card_mini.py
+從 Repo 根目錄操作。第一次不要求玩家懂牌或寫 Prompt，直接建立空白基準：
 
-若無法直接取得完整檔案，請要求我下載並上傳 joker_card_mini.py；若無 Python 執行能力，請明確說明限制。
+```sh
+python coach.py start trial-001 --seed TRIAL01 --version baseline
+python coach.py state trial-001
+```
 
-我是總教練，你是牌手。先詢問我的戰術手冊（如果我已經給了戰術，直接開始）。建立 `g = Game(seed="TRIAL01", max_blinds=6)`，每次依照 `g.state()` 的當前盤面，選擇一個合法操作，直到勝利、失敗或工具限制中斷。禁止撰寫自動求解器、偷看未來牌序、直接修改遊戲物件的內部狀態或捏造執行結果。遇到中斷保留最後已知狀態，不要假稱完賽。
+收到玩家確認的新版戰術時，將原文存入 private/playbook-v1.md：
 
-我的戰術手冊（可自行改寫）：
-- 前期建立穩定戰力，能安全過關後再存錢吃利息。
-- 在相同結算階段內，優先將加法倍率排在乘法倍率左側。
-- 考慮 Boss 對牌面與流派的限制。
-- 達標即可過關，不必追求無意義的額外得分。
+```sh
+python coach.py start trial-002 --seed TRIAL01 --version v1 --playbook-file private/playbook-v1.md
+python coach.py state trial-002
+```
 
-完賽後輸出實際 `g.report()`，說明勝敗、操作與最終構築，並提出 2–3 條具體戰術修改建議。若提前中斷，明確標示未完賽。當下可取得的最高分差距不必然是策略錯誤。
+可用 --model 記錄模型自述（不能證明模型身份）。預設六關，可用 --blinds 1 到 6。每局 ID 唯一，不覆蓋舊 run。
 
-## 給 AI：操作合約
+## 單步操作
 
-- 開局：`from joker_card_mini import Game`，`g = Game(seed="TRIAL01", max_blinds=6)`
-- 讀取：`print(g.state())`（JSON，索引從 0 開始）
-- PLAY：`g.play([0, 1])` 或 `g.discard([0, 1])`，選擇 1–5 張不同且仍存在的合法手牌索引；以當前盤面為準。
-- SHOP：`g.buy_joker(idx)`、`g.buy_planet()`、`g.sell_joker(slot)`、`g.reorder_jokers(order)`、`g.reroll()`、`g.next_blind()`。每次操作後重新讀取索引與餘額。
-- FINISHED：`print(g.report())`。不可再進行遊戲操作。
+每個 action 是 JSON 物件。以最新 state 中的 revision 為準，索引從 0 開始。以下命令中的 revision 0 與索引僅為語法示例，不代表最佳出牌。
 
-牌型等級、小丑效果、分數、經濟與盲注以已下載的引擎為準。不要聲稱它完整等同原版 Balatro。每個決策依據當前資訊和教練指令，勿讀取未公開的牌堆或 RNG 狀態；這是自願遵守的離線試玩規則，不是強制防作弊機制。
+```sh
+python coach.py act trial-001 --revision 0 --action '{"op":"play","indices":[0,1]}'
+```
 
-如果這個對話沒有執行工具，不能算作實際遊玩。可改用支援 Python 的客戶端。
+在 Windows 或遇到 shell 引號問題，把 JSON 寫入 private/action.json，再用：
+
+```sh
+python coach.py act trial-001 --revision 0 --action-file private/action.json
+```
+
+| 階段 | JSON action |
+|---|---|
+| PLAY | {"op":"play","indices":[0,1]} |
+| PLAY | {"op":"discard","indices":[2,3]} |
+| SHOP | {"op":"buy_joker","index":0} |
+| SHOP | {"op":"buy_planet"} |
+| SHOP | {"op":"sell_joker","slot":0} |
+| SHOP | {"op":"reorder_jokers","order":[1,0]} |
+| SHOP | {"op":"reroll"} |
+| SHOP | {"op":"next_blind"} |
+
+只用當下合法的索引、金額與動作，觀察回傳盤面後再決策。state 會顯示完整牌型等級、next_boss 和 legal_actions（可能仍須檢查個別商品價格）。無需自行求解器、模擬未來或讀取隱藏牌序。
+
+JSON 可解析但無效的 action 或過期 revision 會留下拒絕紀錄，不改動遊戲盤面，但 journal revision 會增加。錯誤回傳 exit 2；讀取最新 state 後再判斷。無法解析的 JSON、命令解析失敗、工具未到達、鎖定或檔案故障不算已記錄的 action，不可宣稱已計入。
+
+## 覆盤、改版、再挑戰
+
+```sh
+python coach.py report trial-001
+python coach.py history trial-001
+python coach.py playbook trial-001
+python coach.py compare trial-001 trial-002
+```
+
+history 只在覆盤時完整讀取；平時使用 state 避免膨脹上下文。未完賽報告 complete=false；compare 僅對相同種子、規則、引擎、Python 版本與關數且兩局完賽提供差值。模型為自述，須另外確認比較條件。相同種子仍可能因商店／手牌共用 RNG 產生不同後續抽牌。
+
+每局最多記錄 500 次 action。runs/<run_id>.json 保存版本與完整重播，原子寫入。中斷後同一目錄執行 state 與 playbook；若 lock 存在，先確認原操作是否仍在執行，不自行刪除。只有確認沒有任何活躍寫入者後，玩家可移除該 run 的遺留 .lock 檔並讀回 state。不得把離線紀錄當可信競技證明；玩家可修改本機檔案。記錄不含真實 Token、總工具呼叫或客戶端失敗（除非另有實測）。
+
+新手覆盤時用一個最重要的實際事件教玩家一條規則，將改進假設記在私人 LESSONS.md，等玩家確認再開始下一局。不要把未證實的猜測當成已學會的知識。
