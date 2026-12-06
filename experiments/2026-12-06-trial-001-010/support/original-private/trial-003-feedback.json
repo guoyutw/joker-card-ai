@@ -1,0 +1,1 @@
+{"general": "總教練：先看本注 Boss，再考慮先打過該 Boss，之後恢復攻略策略。實驗轉譯：第一注沿用第一局基準政策，Ante 2 起繼承第二局攻略政策，Boss 出牌停用 prefer_four。原始引擎不變；本機戰術 adapter SHA256=aa527f7b500f41276d9c38c487392bbca2d864e252ad303dc9abfd14bba529e1", "decisions": [{"i": 19, "note": "The Psychic 必須五張牌，不應為了養成而打出零分四張牌。"}, {"i": 23, "note": "先過 Boss 再恢復攻略策略。"}]}
