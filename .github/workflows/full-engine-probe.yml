@@ -1,0 +1,36 @@
+name: One-shot upstream engine probe
+on:
+  push:
+    branches:
+      - experiment/full-engine-probe-20261206
+    paths:
+      - '.github/workflows/full-engine-probe.yml'
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout pinned public research engine
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Michael-OvO/balatro-rl
+          ref: 6f9f7f3f0abfb558dea284cf4ecfaf3efd702bae
+          persist-credentials: false
+      - name: Archive code only, no execution or game art
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 6f9f7f3f0abfb558dea284cf4ecfaf3efd702bae
+          mkdir -p bundle
+          git archive --format=zip --prefix=balatro-rl/ --output=bundle/engine.zip HEAD LICENSE README.md pyproject.toml balatro_rl/__init__.py balatro_rl/engine balatro_rl/envs balatro_rl/reward_core.py tests/engine tests/envs
+          cd bundle
+          sha256sum engine.zip | tee SHA256SUMS
+          printf '%s\n' 6f9f7f3f0abfb558dea284cf4ecfaf3efd702bae > COMMIT
+      - name: Upload isolated test archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: full-engine-probe-20261206
+          path: bundle/
+          retention-days: 1
+          if-no-files-found: error
