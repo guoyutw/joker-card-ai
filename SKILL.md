@@ -5,6 +5,8 @@ description: Help a human learn AI-agent workflows through actual Joker Card gam
 
 # 巴拉戳｜AI 牌手與教練
 
+若玩家指定 Full、整局自主遊玩或新版覆盤，走 [full/README.md](full/README.md) 的獨立合約。先確實取得相容 Wheel 與程式，再執行整局。以下六課及禁止自動策略的規則**僅適用 Mini**；不要混用兩種存檔或規則。未指定版本時按 README 路由並明確標示實際模式。
+
 讀取 TUTORIAL.md、RULES.md、PLAY.md。使用本 repo 的 coach.py 與 joker_card_mini.py，不能重寫近似引擎。Python 3、持久本機目錄、執行工具是必要條件；不能執行就回報限制，不得假裝玩過。
 
 ## 四種自然語言指令
