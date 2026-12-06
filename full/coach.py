@@ -201,9 +201,17 @@ def replay(result,Game,A):
     for i,row in enumerate(result["actions"],1):
         if row["i"]!=i or public_state(g)!=row["before"]:
             raise ValueError(f"before mismatch {i}")
-        g.step(A.decode_action(row["action"]))
+        action=A.decode_action(row["action"])
+        g.step(action)
         if g.state_hash()!=row["state_hash"] or public_state(g)!=row["after"]:
             raise ValueError(f"replay mismatch {i}")
+        if isinstance(action,A.PlayHand):
+            if row.get("score")!=dataclasses.asdict(g.last_score):
+                raise ValueError(f"score mismatch {i}")
+        elif "score" in row:
+            raise ValueError(f"unexpected score {i}")
+    if result["total_score"]!=sum(r["score"]["total"] for r in result["actions"] if "score" in r):
+        raise ValueError("total score mismatch")
     if public_state(g)!=result["final"] or bool(g.won)!=result["won"]:
         raise ValueError("final mismatch")
     if result["complete"] and not (g.won or str(g.phase)=="game_over"):
@@ -271,12 +279,16 @@ def execute(args,Game,Illegal,A):
 
 def review(result):
     groups={}
+    key=None
     for row in result["actions"]:
         v=row["before"]
-        key=str(v["run"].get("ante","?"))
+        if key is None or row["action"][0]=="SelectBlind":
+            game=row["after"]["game"] if row["action"][0]=="SelectBlind" else v["game"]
+            key=f'Ante {game["ante"]} / Round {game["round"]}'
         groups.setdefault(key,[]).append({
             "i":row["i"],"phase":v["phase"],"action":row["action"],
             "reason":row["reason"],"score":row.get("score"),
+            "cash_before":v["game"]["dollars"],"cash_after":row["after"]["game"]["dollars"],
             "top_options":row["top_options"]})
     return {"run_id":result["run_id"],"complete":result["complete"],
         "replay_verified":result["replay_verified"],"won":result["won"],
